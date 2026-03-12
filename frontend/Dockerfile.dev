@@ -1,0 +1,27 @@
+# Development Dockerfile for React frontend
+ARG NODE_VERSION=18-alpine
+FROM node:${NODE_VERSION} AS development
+
+WORKDIR /app
+
+# Install dev tools
+RUN apk add --no-cache curl git \
+    && rm -rf /var/cache/apk/*
+
+# Copy & install deps with cache optimization
+COPY package*.json ./
+RUN npm ci --prefer-offline --no-audit --cache /tmp/.npm
+
+# Copy source
+COPY . .
+
+# Set the PORT env and expose it
+ENV PORT=5173
+EXPOSE 5173
+
+# Healthcheck against the same port
+HEALTHCHECK --interval=30s --timeout=10s --start-period=60s --retries=3 \
+  CMD curl -f http://localhost:${PORT} || exit 1
+
+# Tell Vite to use $PORT with host binding for Docker
+CMD ["sh", "-c", "npm run dev -- --host 0.0.0.0 --port ${PORT}"]

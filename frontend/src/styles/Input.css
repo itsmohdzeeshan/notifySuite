@@ -1,0 +1,40 @@
+.input-base {
+  @apply mt-1 block w-full rounded-md border-gray-300 shadow-sm focus:border-indigo-500 focus:ring-indigo-500 sm:text-sm;
+}
+
+.input-label {
+  @apply block text-sm font-medium text-gray-700;
+}
+
+.input-error {
+  @apply mt-1 text-sm text-red-600;
+}
+
+.input-container {
+  @apply space-y-1;
+}
+
+.input-disabled {
+  @apply bg-gray-100 cursor-not-allowed;
+}
+
+.input-readonly {
+  @apply bg-gray-50;
+}
+
+/* Dark mode support */
+.dark .input-base {
+  @apply bg-gray-800 border-gray-700 text-white;
+}
+
+.dark .input-label {
+  @apply text-gray-300;
+}
+
+.dark .input-disabled {
+  @apply bg-gray-900;
+}
+
+.dark .input-readonly {
+  @apply bg-gray-900;
+} 

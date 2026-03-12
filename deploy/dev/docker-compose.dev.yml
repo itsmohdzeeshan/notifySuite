@@ -1,0 +1,186 @@
+services:
+  postgres:
+    image: postgres:15-alpine
+    container_name: notifysuite-postgres-dev
+    restart: unless-stopped
+    environment:
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=postgres
+      - POSTGRES_DB=notifysuite_dev
+      - POSTGRES_INITDB_ARGS=--encoding=UTF-8 --lc-collate=C --lc-ctype=C
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data:rw
+      - ../../init-db.sql:/docker-entrypoint-initdb.d/init-db.sql:ro
+    networks:
+      - app-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d notifysuite_dev"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  redis:
+    image: redis:7-alpine
+    container_name: notifysuite-redis-dev
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - app-network
+    command: redis-server --appendonly yes --maxmemory 256mb --maxmemory-policy allkeys-lru
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  backend:
+    build:
+      context: ../../backend
+      dockerfile: Dockerfile.dev
+    image: notifysuite-backend:dev
+    container_name: notifysuite-backend-dev
+    restart: unless-stopped
+    env_file:
+      - .env.development
+    environment:
+      # Override to use local containers
+      - DB_HOST=postgres
+      - DB_PORT=5432
+      - DB_USERNAME=postgres
+      - DB_PASSWORD=postgres
+      - DB_NAME=notifysuite_dev
+      - DB_SSL=false
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - REDIS_SSL=false
+      - REDIS_TLS=false
+      # Increase timeout settings for large file uploads
+      - NODE_OPTIONS=--max-old-space-size=4096
+      # AWS Configuration
+      - AWS_ACCESS_KEY_ID=your_aws_access_key_id
+      - AWS_SECRET_ACCESS_KEY=your_aws_secret_access_key
+      - AWS_REGION=ap-south-1
+      - AWS_S3_BUCKET=notifysuite-dev-bucket
+
+    ports:
+      - "3000:3000"
+    volumes:
+      - ../../backend:/app:rw
+      - /app/node_modules
+      - backend_logs:/app/logs:rw
+    networks:
+      - app-network
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+
+    # Increased resource limits for large file processing
+    mem_limit: 8g
+    cpus: 4.0
+
+    healthcheck:
+      test: ["CMD","curl","-f","http://localhost:3000/api/health/liveness"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 120s
+
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  frontend:
+    build:
+      context: ../../frontend
+      dockerfile: Dockerfile.dev
+    image: notifysuite-frontend:dev
+    container_name: notifysuite-frontend-dev
+    restart: unless-stopped
+    env_file:
+      - .env.development
+    ports:
+      - "5173:5173"
+    volumes:
+      - ../../frontend:/app:rw
+      - /app/node_modules
+    depends_on:
+      - backend
+    networks:
+      - app-network
+
+    # Increased resource limits for better stability
+    mem_limit: 1g
+    cpus: 1.0
+
+    healthcheck:
+      test: ["CMD","curl","-f","http://localhost:5173"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  nginx:
+    image: nginx:1.25-alpine
+    container_name: notifysuite-nginx-dev
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+      - ./nginx/conf.d:/etc/nginx/conf.d:ro
+      - ./nginx/ssl:/etc/nginx/ssl:ro
+      - nginx_logs:/var/log/nginx:rw
+    depends_on:
+      - backend
+      - frontend
+    networks:
+      - app-network
+    healthcheck:
+      test: ["CMD", "nginx", "-t"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  app-network:
+    driver: bridge
+
+volumes:
+  backend_logs:
+  postgres_data:
+  redis_data:
+  nginx_logs:

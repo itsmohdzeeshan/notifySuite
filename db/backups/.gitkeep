@@ -1,0 +1,14 @@
+# Database Backups Directory
+
+This directory is used for database backups in production.
+The directory is mounted as a volume in the postgres container.
+
+## Usage
+
+```bash
+# Create a backup
+docker-compose exec db pg_dump -U postgres notifysuite > backups/backup_$(date +%Y%m%d_%H%M%S).sql
+
+# Restore from backup
+docker-compose exec db psql -U postgres notifysuite < backups/backup_20231201_120000.sql
+``` 

@@ -1,0 +1,91 @@
+# Blue Environment - NotifySuite Backend
+# This is the current production environment
+services:
+  backend-blue:
+    image: notifysuite-backend:${BLUE_VERSION:-latest}
+    container_name: notifysuite-backend-blue
+    restart: unless-stopped
+    env_file:
+      - .env.production
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - DEPLOYMENT_COLOR=blue
+    ports:
+      - "3001:3000"  # Blue runs on port 3001
+    command: >
+      sh -c "
+        echo '🗄️ Running database migrations...' &&
+        npm run migration:run &&
+        echo '🚀 Starting application...' &&
+        npm run start:prod
+      "
+    volumes:
+      - backend_logs_blue:/app/logs:rw
+      - backend_uploads:/app/uploads:rw
+    networks:
+      - app-network
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+          cpus: '1.0'
+        reservations:
+          memory: 1G
+          cpus: '0.5'
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/api/health/liveness"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "5"
+    # Security settings
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp:noexec,nosuid,size=100m
+
+  # Monitoring and maintenance
+  watchtower:
+    image: containrrr/watchtower:latest
+    container_name: notifysuite-watchtower
+    restart: unless-stopped
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock:ro
+    environment:
+      - WATCHTOWER_CLEANUP=true
+      - WATCHTOWER_POLL_INTERVAL=300
+      - WATCHTOWER_INCLUDE_STOPPED=true
+      - WATCHTOWER_REVIVE_STOPPED=false
+    networks:
+      - app-network
+    deploy:
+      resources:
+        limits:
+          memory: 128M
+          cpus: '0.1'
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "5m"
+        max-file: "2"
+
+networks:
+  app-network:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.20.0.0/16
+          gateway: 172.20.0.1
+
+volumes:
+  backend_logs_blue:
+    driver: local
+  backend_uploads:
+    driver: local

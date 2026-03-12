@@ -1,0 +1,116 @@
+services:
+  redis:
+    image: redis:7-alpine
+    container_name: notifysuite-redis-dev-prod
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+      - ../../redis-optimized.conf:/usr/local/etc/redis/redis.conf:ro
+    networks:
+      - app-network
+    command: redis-server /usr/local/etc/redis/redis.conf
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+    # Resource limits to prevent high CPU usage
+    mem_limit: 1g
+    cpus: 0.5
+
+  backend:
+    build:
+      context: ../../backend
+      dockerfile: Dockerfile
+      target: production
+    image: notifysuite-backend:dev-prod
+    container_name: notifysuite-backend-dev-prod
+    restart: unless-stopped
+    env_file:
+      - .env.dev-prod
+    environment:
+      # Override Redis settings to use local container
+      - REDIS_HOST=redis
+      - REDIS_PORT=6379
+      - REDIS_PASSWORD=
+      - REDIS_SSL=false
+      - REDIS_TLS=false
+      # Node.js memory settings
+      - NODE_OPTIONS=--max-old-space-size=2048
+    ports:
+      - "3000:3000"
+    volumes:
+      # Mount only logs for production-like testing
+      - backend_logs:/app/logs:rw
+    networks:
+      - app-network
+    depends_on:
+      redis:
+        condition: service_healthy
+    # Increased resource limits for large notification batches
+    mem_limit: 2g
+    cpus: 1.0
+    healthcheck:
+      test: ["CMD","curl","-f","http://localhost:3000/api/health/liveness"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 60s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  frontend:
+    build:
+      context: ../../frontend
+      dockerfile: Dockerfile
+      target: production
+    image: notifysuite-frontend:dev-prod
+    container_name: notifysuite-frontend-dev-prod
+    restart: unless-stopped
+    env_file:
+      - .env.dev-prod
+    ports:
+      - "5173:3000"
+    depends_on:
+      - backend
+    networks:
+      - app-network
+    # Production-like resource limits
+    mem_limit: 256m
+    cpus: 0.25
+    healthcheck:
+      test: ["CMD","curl","-f","http://localhost:3000"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  app-network:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.18.0.0/16
+          gateway: 172.18.0.1
+
+volumes:
+  backend_logs:
+  redis_data:
+
+  

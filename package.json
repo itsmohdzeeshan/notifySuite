@@ -1,0 +1,10 @@
+{
+  "dependencies": {
+    "@types/pg-query-stream": "^1.0.3",
+    "nodemailer": "^7.0.5",
+    "pg-query-stream": "^4.10.3"
+  },
+  "devDependencies": {
+    "@types/nodemailer": "^6.4.17"
+  }
+}

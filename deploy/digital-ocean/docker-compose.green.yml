@@ -1,0 +1,66 @@
+# Green Environment - NotifySuite Backend
+# This is the new deployment environment
+services:
+  backend-green:
+    image: notifysuite-backend:${GREEN_VERSION:-latest}
+    container_name: notifysuite-backend-green
+    restart: unless-stopped
+    env_file:
+      - .env.production
+    environment:
+      - NODE_ENV=production
+      - PORT=3000
+      - DEPLOYMENT_COLOR=green
+    ports:
+      - "3002:3000"  # Green runs on port 3002
+    command: >
+      sh -c "
+        echo '🗄️ Running database migrations...' &&
+        npm run migration:run &&
+        echo '🚀 Starting application...' &&
+        npm run start:prod
+      "
+    volumes:
+      - backend_logs_green:/app/logs:rw
+      - backend_uploads:/app/uploads:rw
+    networks:
+      - app-network
+    deploy:
+      resources:
+        limits:
+          memory: 2G
+          cpus: '1.0'
+        reservations:
+          memory: 1G
+          cpus: '0.5'
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/api/health/liveness"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "5"
+    # Security settings
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp:noexec,nosuid,size=100m
+
+networks:
+  app-network:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.20.0.0/16
+          gateway: 172.20.0.1
+
+volumes:
+  backend_logs_green:
+    driver: local
+  backend_uploads:
+    driver: local

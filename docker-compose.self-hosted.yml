@@ -1,0 +1,207 @@
+# Self-Hosted NotifySuite Docker Compose Configuration
+# Single-user deployment with full feature access
+services:
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+      target: production
+      args:
+        NODE_VERSION: 20-alpine
+    image: notifysuite-backend-self-hosted:latest
+    container_name: notifysuite-backend-self-hosted
+    restart: unless-stopped
+    environment:
+          # - NODE_ENV=${NODE_ENV:-production}
+          - NODE_ENV=development
+          - DEPLOYMENT_MODE=${DEPLOYMENT_MODE:-self-hosted}
+          - DB_HOST=db
+          - DB_PORT=5432
+          - DB_USERNAME=${DB_USERNAME:-postgres}
+          - DB_PASSWORD=${DB_PASSWORD:-notifysuite123}
+          - DB_NAME=${DB_NAME:-notifysuite_self_hosted}
+          - ADMIN_EMAIL=${ADMIN_EMAIL:-admin@yourcompany.com}
+          - ADMIN_PASSWORD=${ADMIN_PASSWORD:-admin123}
+          - JWT_SECRET=${JWT_SECRET:-your-jwt-secret-change-this}
+          - REDIS_HOST=redis
+          - REDIS_PORT=6379
+          - MIXPANEL_TOKEN=dummy-token-for-self-hosted
+          - WEB_PUSH_PUBLIC_KEY=dummy-public-key
+          - WEB_PUSH_PRIVATE_KEY=dummy-private-key
+          - GOOGLE_CLIENT_ID=dummy-google-client-id
+          - GOOGLE_CLIENT_SECRET=dummy-google-client-secret
+          - GOOGLE_CALLBACK_URL=http://localhost:3001/api/auth/google/callback
+          - PORT=3000
+          - FRONTEND_URL=http://localhost:3000
+          # Below is the gmail SMTP configuration
+          - GMAIL_SMTP_ENABLED=true
+          - GMAIL_SMTP_EMAIL=zeeshan.profession@gmail.com
+          - GMAIL_SMTP_APP_PASSWORD=muzlylsqagowsbon
+          - SMTP_HOST=smtp.gmail.com
+          - SMTP_PORT=587
+          - SMTP_USER=zeeshan.profession@gmail.com
+          - SMTP_PASS=muzlylsqagowsbon
+    ports:
+      - "3001:3000"
+    volumes:
+      - backend_logs:/app/logs:rw
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    networks:
+      - app-network
+    deploy:
+      resources:
+        limits:
+          memory: 1G
+          cpus: '0.5'
+        reservations:
+          memory: 512M
+          cpus: '0.25'
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000/api/health/liveness"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      target: production
+      args:
+        NODE_VERSION: 18-alpine
+        VITE_DEPLOYMENT_MODE: self-hosted
+        VITE_API_URL: http://localhost:3001/api
+        VITE_ADMIN_EMAIL: admin@yourcompany.com
+    image: notifysuite-frontend-self-hosted:latest
+    container_name: notifysuite-frontend-self-hosted
+    restart: unless-stopped
+    environment:
+          # - NODE_ENV=${NODE_ENV:-production}
+          - NODE_ENV=development
+          - VITE_DEPLOYMENT_MODE=${VITE_DEPLOYMENT_MODE:-self-hosted}
+          - VITE_API_URL=${VITE_API_URL:-http://localhost:3001/api}
+          - VITE_ADMIN_EMAIL=${VITE_ADMIN_EMAIL:-admin@yourcompany.com}
+    ports:
+      - "3000:3000"
+    depends_on:
+      backend:
+        condition: service_healthy
+    networks:
+      - app-network
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+          cpus: '0.25'
+        reservations:
+          memory: 128M
+          cpus: '0.1'
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:3000"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  db:
+    image: postgres:15-alpine
+    container_name: notifysuite-db-self-hosted
+    restart: unless-stopped
+    environment:
+          - POSTGRES_USER=${DB_USERNAME:-postgres}
+          - POSTGRES_PASSWORD=${DB_PASSWORD:-notifysuite123}
+          - POSTGRES_DB=${DB_NAME:-notifysuite_self_hosted}
+          - POSTGRES_INITDB_ARGS=--encoding=UTF-8 --lc-collate=C --lc-ctype=C
+    volumes:
+      - postgres_data:/var/lib/postgresql/data:rw
+      - ./init-db.sql:/docker-entrypoint-initdb.d/init-db.sql:ro
+    networks:
+      - app-network
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: '0.25'
+        reservations:
+          memory: 256M
+          cpus: '0.1'
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d notifysuite_self_hosted"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  redis:
+    image: redis:7-alpine
+    container_name: notifysuite-redis-self-hosted
+    restart: unless-stopped
+    command: >
+      redis-server 
+      --appendonly yes 
+      --appendfsync everysec 
+      --auto-aof-rewrite-percentage 100 
+      --auto-aof-rewrite-min-size 64mb
+      --maxmemory 128mb
+      --maxmemory-policy allkeys-lru
+      --save 900 1
+      --save 300 10
+      --save 60 10000
+    volumes:
+      - redis_data:/data:rw
+    networks:
+      - app-network
+    deploy:
+      resources:
+        limits:
+          memory: 256M
+          cpus: '0.1'
+        reservations:
+          memory: 128M
+          cpus: '0.05'
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+    logging:
+      driver: "json-file"
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+networks:
+  app-network:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 172.25.0.0/16
+
+volumes:
+  postgres_data:
+    driver: local
+  redis_data:
+    driver: local
+  backend_logs:
+    driver: local

@@ -1,0 +1,47 @@
+{
+  "version": 2,
+  "builds": [
+     
+    {
+      "src": "package.json",
+      "use": "@vercel/static-build",
+      "config": {
+        "distDir": "dist"
+      }
+    }
+  ],
+  "routes": [
+    {
+      "src": "/api/(.*)",
+      "dest": "https://prod-api.notifysuite.com/api/$1"
+    },
+    {
+      "src": "/auth/google",
+      "dest": "https://prod-api.notifysuite.com/auth/google"
+    },
+    {
+      "src": "/auth/google/callback",
+      "dest": "https://prod-api.notifysuite.com/auth/google/callback"
+    },
+    {
+      "src": "/notifysuite-client.js",
+      "dest": "/api/notifysuite-client.js"
+    },
+    {
+      "src": "/public/notifysuite-client.js",
+      "dest": "/api/notifysuite-client.js"
+    },
+    {
+      "src": "/assets/(.*)",
+      "dest": "/assets/$1"
+    },
+    {
+      "src": "/(.*\\.(js|css|png|jpg|jpeg|gif|svg|ico|woff|woff2|ttf|eot|map))",
+      "dest": "/$1"
+    },
+    {
+      "src": "/(.*)",
+      "dest": "/index.html"
+    }
+  ]
+}

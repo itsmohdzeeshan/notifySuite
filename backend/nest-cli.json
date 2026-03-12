@@ -1,0 +1,21 @@
+{
+  "$schema": "https://json.schemastore.org/nest-cli",
+  "collection": "@nestjs/schematics",
+  "sourceRoot": "src",
+  "compilerOptions": {
+    "deleteOutDir": true,
+    "webpack": false,
+    "tsConfigPath": "tsconfig.build.json",
+    "assets": [
+      {
+        "include": "**/*.json",
+        "outDir": "dist"
+      },
+      {
+        "include": "src/assets/**/*.js",
+        "outDir": "dist"
+      }
+    ],
+    "watchAssets": true
+  }
+}

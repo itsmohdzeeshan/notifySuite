@@ -1,0 +1,80 @@
+.template-modal {
+  @apply relative transform overflow-hidden rounded-lg bg-white px-4 pb-4 pt-5 text-left shadow-xl transition-all sm:my-8 sm:w-full sm:max-w-lg sm:p-6;
+}
+
+.template-form {
+  @apply space-y-4;
+}
+
+.template-form-group {
+  @apply space-y-1;
+}
+
+.template-label {
+  @apply block text-sm font-medium text-gray-700 mb-1;
+}
+
+.template-input {
+  @apply block w-full rounded-md border-gray-300 py-2 px-3 text-gray-900 placeholder-gray-400 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500;
+  background-color: white;
+  transition: all 0.2s;
+  border-width: 1px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+}
+
+.template-input:hover {
+  @apply border-gray-400;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05);
+}
+
+.template-input:focus {
+  @apply border-indigo-500 ring-2 ring-indigo-500 ring-opacity-50;
+  box-shadow: 0 0 0 1px rgba(99, 102, 241, 0.2);
+}
+
+.template-textarea {
+  @apply block w-full rounded-md border-gray-300 py-2 px-3 text-gray-900 placeholder-gray-400 text-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500;
+  min-height: 100px;
+  background-color: white;
+  transition: all 0.2s;
+  border-width: 1px;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
+}
+
+.template-textarea:hover {
+  @apply border-gray-400;
+  box-shadow: 0 2px 4px rgba(0, 0, 0, 0.05);
+}
+
+.template-textarea:focus {
+  @apply border-indigo-500 ring-2 ring-indigo-500 ring-opacity-50;
+  box-shadow: 0 0 0 1px rgba(99, 102, 241, 0.2);
+}
+
+.template-button {
+  @apply inline-flex justify-center rounded-md px-3 py-2 text-sm font-semibold shadow-sm;
+}
+
+.template-button-primary {
+  @apply template-button bg-indigo-600 text-white hover:bg-indigo-500;
+}
+
+.template-button-secondary {
+  @apply template-button bg-white text-gray-900 ring-1 ring-inset ring-gray-300 hover:bg-gray-50;
+}
+
+.template-close-button {
+  @apply absolute right-0 top-0 hidden pr-4 pt-4 sm:block text-gray-400 hover:text-gray-500;
+}
+
+.template-modal-title {
+  @apply text-base font-semibold leading-6 text-gray-900 mb-4;
+}
+
+.template-placeholder {
+  @apply text-sm text-gray-500 mt-1;
+}
+
+.template-variable-tag {
+  @apply inline-flex items-center rounded-md bg-blue-50 px-2 py-1 text-xs font-medium text-blue-700 ring-1 ring-inset ring-blue-700/10;
+} 

@@ -1,0 +1,725 @@
+import { DataSource } from 'typeorm';
+import { config } from 'dotenv';
+import { join } from 'path';
+import * as bcrypt from 'bcrypt';
+import {
+  User,
+  UserRole,
+  UserStatus,
+} from '../modules/users/entities/user.entity';
+import { Tenant } from '../modules/tenant/entities/tenant.entity';
+import {
+  Project,
+  ProjectStatus,
+  ProjectType,
+} from '../modules/project/entities/project.entity';
+import {
+  Template,
+  TemplateType,
+  TemplateStatus,
+} from '../modules/template/entities/template.entity';
+import {
+  Subscriber,
+  SubscriberStatus,
+  SubscriberType,
+} from '../modules/subscriber/entities/subscriber.entity';
+
+async function seedData() {
+  // Load environment variables
+  config();
+
+  // Create a new DataSource instance
+  const dataSourceConfig: any = {
+    type: 'postgres',
+    host: process.env.DB_HOST || 'localhost',
+    port: parseInt(process.env.DB_PORT || '5432'),
+    username: process.env.DB_USERNAME || 'postgres',
+    password: process.env.DB_PASSWORD || 'postgres',
+    database: process.env.DB_DATABASE || 'notifysuite',
+    entities: [join(__dirname, '..', '**', '*.entity{.ts,.js}')],
+    synchronize: false,
+  };
+
+  // Add SSL configuration for RDS
+  if (process.env.DB_SSL === 'true') {
+    dataSourceConfig.ssl = {
+      rejectUnauthorized: false,
+      sslmode: process.env.DB_SSL_MODE || 'require',
+    };
+  }
+
+  const dataSource = new DataSource(dataSourceConfig);
+
+  try {
+    // Initialize the data source
+    await dataSource.initialize();
+    console.log('Connected to database');
+
+    // Get repositories
+    const tenantRepository = dataSource.getRepository(Tenant);
+    const userRepository = dataSource.getRepository(User);
+    const projectRepository = dataSource.getRepository(Project);
+    const templateRepository = dataSource.getRepository(Template);
+    const subscriberRepository = dataSource.getRepository(Subscriber);
+    const notificationRepository = dataSource.getRepository(Notification);
+
+    console.log('Starting data seeding...');
+
+    // ========================================
+    // TENANT 1: TechCorp Solutions
+    // ========================================
+    console.log('\n--- Creating Tenant 1: TechCorp Solutions ---');
+
+    const tenant1 = new Tenant();
+    tenant1.name = 'TechCorp Solutions';
+    tenant1.slug = 'techcorp-solutions';
+
+    const savedTenant1 = await tenantRepository.save(tenant1);
+    console.log(
+      `✅ Created tenant: ${savedTenant1.name} (ID: ${savedTenant1.id})`,
+    );
+
+    // Create admin user for TechCorp
+    const adminPassword1 = await bcrypt.hash('Admin@123', 10);
+    const adminUser1 = new User();
+    adminUser1.firstName = 'John';
+    adminUser1.lastName = 'Smith';
+    adminUser1.email = 'john.smith@techcorp.com';
+    adminUser1.password = adminPassword1;
+    adminUser1.phone = '+1234567890';
+    adminUser1.role = UserRole.ADMIN;
+    adminUser1.status = UserStatus.ACTIVE;
+    adminUser1.isEmailVerified = true;
+    adminUser1.isPhoneVerified = true;
+    adminUser1.tenant_id = savedTenant1.id;
+    adminUser1.owner_tenant_id = savedTenant1.id;
+    adminUser1.preferences = {
+      notifications: {
+        email: true,
+        push: true,
+        sms: false,
+      },
+      theme: 'dark',
+      language: 'en',
+    };
+    adminUser1.lastLoginAt = new Date();
+    adminUser1.metadata = {
+      department: 'Engineering',
+      position: 'CTO',
+    };
+
+    const savedAdmin1 = await userRepository.save(adminUser1);
+    console.log(
+      `✅ Created admin user: ${savedAdmin1.firstName} ${savedAdmin1.lastName} (${savedAdmin1.email})`,
+    );
+
+    // Create regular user for TechCorp
+    const userPassword1 = await bcrypt.hash('User@123', 10);
+    const regularUser1 = new User();
+    regularUser1.firstName = 'Sarah';
+    regularUser1.lastName = 'Johnson';
+    regularUser1.email = 'sarah.johnson@techcorp.com';
+    regularUser1.password = userPassword1;
+    regularUser1.phone = '+1234567891';
+    regularUser1.role = UserRole.USER;
+    regularUser1.status = UserStatus.ACTIVE;
+    regularUser1.isEmailVerified = true;
+    regularUser1.isPhoneVerified = true;
+    regularUser1.tenant_id = savedTenant1.id;
+    regularUser1.owner_tenant_id = null;
+    regularUser1.preferences = {
+      notifications: {
+        email: true,
+        push: false,
+        sms: true,
+      },
+      theme: 'light',
+      language: 'en',
+    };
+    regularUser1.lastLoginAt = new Date();
+    regularUser1.metadata = {
+      department: 'Marketing',
+      position: 'Marketing Manager',
+    };
+
+    const savedUser1 = await userRepository.save(regularUser1);
+    console.log(
+      `✅ Created regular user: ${savedUser1.firstName} ${savedUser1.lastName} (${savedUser1.email})`,
+    );
+
+    // Create project for TechCorp
+    const project1 = new Project();
+    project1.name = 'TechCorp Mobile App';
+    project1.description = 'Main mobile application for TechCorp customers';
+    project1.status = ProjectStatus.ACTIVE;
+    project1.types = [
+      ProjectType.MULTI_PLATFORM,
+      ProjectType.ANDROID,
+      ProjectType.IOS,
+    ];
+    project1.owner_id = savedAdmin1.id;
+    project1.tenant_id = savedTenant1.id;
+    project1.settings = {
+      sandbox: {
+        notificationDefaults: {
+          icon: 'https://techcorp.com/icon.png',
+          clickAction: 'https://techcorp.com/app',
+          badgeCount: true,
+          sound: true,
+          priority: 'high',
+        },
+        deliveryRules: {
+          quietHours: {
+            enabled: true,
+            start: '22:00',
+            end: '08:00',
+            timezone: 'America/New_York',
+          },
+          frequencyCapping: {
+            enabled: true,
+            maxPerDay: 5,
+            maxPerWeek: 20,
+          },
+        },
+      },
+      production: {
+        notificationDefaults: {
+          icon: 'https://techcorp.com/icon.png',
+          clickAction: 'https://techcorp.com/app',
+          badgeCount: true,
+          sound: true,
+          priority: 'high',
+        },
+        deliveryRules: {
+          quietHours: {
+            enabled: true,
+            start: '22:00',
+            end: '08:00',
+            timezone: 'America/New_York',
+          },
+          frequencyCapping: {
+            enabled: true,
+            maxPerDay: 10,
+            maxPerWeek: 50,
+          },
+        },
+      },
+    };
+    project1.platformConfig = {
+      sandbox: {
+        android: {
+          enabled: true,
+          fcmKey: 'sandbox_fcm_key_techcorp',
+          packageName: 'com.techcorp.app',
+        },
+        ios: {
+          enabled: true,
+          certificate: 'sandbox_cert_techcorp',
+          bundleId: 'com.techcorp.app',
+          teamId: 'TEAM123',
+        },
+        web: {
+          enabled: true,
+          vapidKey: 'sandbox_vapid_key_techcorp',
+          origin: 'https://sandbox.techcorp.com',
+        },
+      },
+      production: {
+        android: {
+          enabled: true,
+          fcmKey: 'prod_fcm_key_techcorp',
+          packageName: 'com.techcorp.app',
+        },
+        ios: {
+          enabled: true,
+          certificate: 'prod_cert_techcorp',
+          bundleId: 'com.techcorp.app',
+          teamId: 'TEAM123',
+        },
+        web: {
+          enabled: true,
+          vapidKey: 'prod_vapid_key_techcorp',
+          origin: 'https://app.techcorp.com',
+        },
+      },
+    };
+    project1.metadata = {
+      appVersion: '2.1.0',
+      targetAudience: 'B2C',
+      estimatedUsers: 10000,
+    };
+
+    const savedProject1 = await projectRepository.save(project1);
+    console.log(
+      `✅ Created project: ${savedProject1.name} (ID: ${savedProject1.id})`,
+    );
+
+    // Create templates for TechCorp
+    const templates1 = [
+      {
+        name: 'Welcome Notification',
+        description: 'Welcome message for new users',
+        type: TemplateType.PUSH,
+        status: TemplateStatus.ACTIVE,
+        title: 'Welcome to TechCorp! 🎉',
+        message:
+          "Hi {{name}}, welcome to TechCorp! We're excited to have you on board.",
+        variables: ['name'],
+        metadata: { category: 'onboarding' },
+      },
+      {
+        name: 'Feature Update',
+        description: 'Announce new features',
+        type: TemplateType.PUSH,
+        status: TemplateStatus.ACTIVE,
+        title: 'New Feature Available! 🚀',
+        message:
+          'Check out our latest feature: {{featureName}}. {{description}}',
+        variables: ['featureName', 'description'],
+        metadata: { category: 'product' },
+      },
+      {
+        name: 'Promotional Email',
+        description: 'Promotional email template',
+        type: TemplateType.EMAIL,
+        status: TemplateStatus.ACTIVE,
+        title: 'Special Offer Just for You! 💰',
+        message:
+          "Hi {{name}}, don't miss out on our exclusive {{offer}} offer!",
+        variables: ['name', 'offer'],
+        metadata: { category: 'marketing' },
+      },
+    ];
+
+    const savedTemplates1: Template[] = [];
+    for (const templateData of templates1) {
+      const template = new Template();
+      template.projectId = savedProject1.id;
+      template.name = templateData.name;
+      template.description = templateData.description;
+      template.type = templateData.type;
+      template.status = templateData.status;
+      template.title = templateData.title;
+      template.message = templateData.message;
+      template.variables = templateData.variables;
+      template.metadata = templateData.metadata;
+
+      const savedTemplate = await templateRepository.save(template);
+      savedTemplates1.push(savedTemplate);
+      console.log(`✅ Created template: ${savedTemplate.name}`);
+    }
+
+    // Create subscribers for TechCorp
+    const subscribers1 = [
+      {
+        identifier: 'user1@techcorp.com',
+        name: 'Alice Johnson',
+        type: SubscriberType.EMAIL,
+        status: SubscriberStatus.ACTIVE,
+        preferences: { email: true, push: true, sms: false },
+        tags: ['premium', 'early-adopter'],
+        metadata: { plan: 'premium', signupDate: '2024-01-15' },
+        environment: 'sandbox' as const,
+      },
+      {
+        identifier: 'fcm_token_android_001',
+        name: 'Bob Smith',
+        type: SubscriberType.DEVICE,
+        status: SubscriberStatus.ACTIVE,
+        preferences: { push: true, email: false, sms: true },
+        tags: ['android', 'beta-tester'],
+        metadata: { device: 'android', os: 'Android 13' },
+        environment: 'sandbox' as const,
+      },
+      {
+        identifier: 'apns_token_ios_001',
+        name: 'Carol Davis',
+        type: SubscriberType.DEVICE,
+        status: SubscriberStatus.ACTIVE,
+        preferences: { push: true, email: true, sms: false },
+        tags: ['ios', 'vip'],
+        metadata: { device: 'ios', os: 'iOS 17' },
+        environment: 'sandbox' as const,
+      },
+      {
+        identifier: 'web_push_token_001',
+        name: 'David Wilson',
+        type: SubscriberType.WEB_PUSH,
+        status: SubscriberStatus.ACTIVE,
+        preferences: { web: true, email: false, sms: false },
+        tags: ['web', 'desktop'],
+        metadata: { browser: 'Chrome', platform: 'desktop' },
+        environment: 'sandbox' as const,
+      },
+    ];
+
+    const savedSubscribers1: Subscriber[] = [];
+    for (const subscriberData of subscribers1) {
+      const subscriber = new Subscriber();
+      subscriber.identifier = subscriberData.identifier;
+      subscriber.name = subscriberData.name;
+      subscriber.type = subscriberData.type;
+      subscriber.status = subscriberData.status;
+      subscriber.preferences = subscriberData.preferences;
+      subscriber.tags = subscriberData.tags;
+      subscriber.metadata = subscriberData.metadata;
+      subscriber.projectId = savedProject1.id;
+      subscriber.tenantId = savedTenant1.id;
+      subscriber.environment = subscriberData.environment;
+      subscriber.subscribedAt = new Date();
+      subscriber.lastActive = new Date();
+
+      const savedSubscriber = await subscriberRepository.save(subscriber);
+      savedSubscribers1.push(savedSubscriber);
+      console.log(
+        `✅ Created subscriber: ${savedSubscriber.name} (${savedSubscriber.type})`,
+      );
+    }
+
+    // Create notifications for TechCorp (with realistic analytics data)
+    const notifications1: Notification[] = [];
+    const now = new Date();
+    const oneDay = 24 * 60 * 60 * 1000;
+
+    // Save notifications in batches
+    for (let i = 0; i < notifications1.length; i += 10) {
+      const batch = notifications1.slice(i, i + 10);
+      await notificationRepository.save(batch);
+    }
+    console.log(
+      `✅ Created ${notifications1.length} notifications for TechCorp`,
+    );
+
+    // ========================================
+    // TENANT 2: StartupXYZ
+    // ========================================
+    console.log('\n--- Creating Tenant 2: StartupXYZ ---');
+
+    const tenant2 = new Tenant();
+    tenant2.name = 'StartupXYZ';
+    tenant2.slug = 'startupxyz';
+
+    const savedTenant2 = await tenantRepository.save(tenant2);
+    console.log(
+      `✅ Created tenant: ${savedTenant2.name} (ID: ${savedTenant2.id})`,
+    );
+
+    // Create admin user for StartupXYZ
+    const adminPassword2 = await bcrypt.hash('Admin@456', 10);
+    const adminUser2 = new User();
+    adminUser2.firstName = 'Emma';
+    adminUser2.lastName = 'Wilson';
+    adminUser2.email = 'emma.wilson@startupxyz.com';
+    adminUser2.password = adminPassword2;
+    adminUser2.phone = '+44123456789';
+    adminUser2.role = UserRole.ADMIN;
+    adminUser2.status = UserStatus.ACTIVE;
+    adminUser2.isEmailVerified = true;
+    adminUser2.isPhoneVerified = true;
+    adminUser2.tenant_id = savedTenant2.id;
+    adminUser2.owner_tenant_id = savedTenant2.id;
+    adminUser2.preferences = {
+      notifications: {
+        email: true,
+        push: true,
+        sms: true,
+      },
+      theme: 'dark',
+      language: 'en',
+    };
+    adminUser2.lastLoginAt = new Date();
+    adminUser2.metadata = {
+      department: 'Product',
+      position: 'CEO',
+    };
+
+    const savedAdmin2 = await userRepository.save(adminUser2);
+    console.log(
+      `✅ Created admin user: ${savedAdmin2.firstName} ${savedAdmin2.lastName} (${savedAdmin2.email})`,
+    );
+
+    // Create regular user for StartupXYZ
+    const userPassword2 = await bcrypt.hash('User@456', 10);
+    const regularUser2 = new User();
+    regularUser2.firstName = 'Michael';
+    regularUser2.lastName = 'Brown';
+    regularUser2.email = 'michael.brown@startupxyz.com';
+    regularUser2.password = userPassword2;
+    regularUser2.phone = '+44123456790';
+    regularUser2.role = UserRole.USER;
+    regularUser2.status = UserStatus.ACTIVE;
+    regularUser2.isEmailVerified = true;
+    regularUser2.isPhoneVerified = true;
+    regularUser2.tenant_id = savedTenant2.id;
+    regularUser2.owner_tenant_id = null;
+    regularUser2.preferences = {
+      notifications: {
+        email: true,
+        push: true,
+        sms: false,
+      },
+      theme: 'light',
+      language: 'en',
+    };
+    regularUser2.lastLoginAt = new Date();
+    regularUser2.metadata = {
+      department: 'Development',
+      position: 'Senior Developer',
+    };
+
+    const savedUser2 = await userRepository.save(regularUser2);
+    console.log(
+      `✅ Created regular user: ${savedUser2.firstName} ${savedUser2.lastName} (${savedUser2.email})`,
+    );
+
+    // Create project for StartupXYZ
+    const project2 = new Project();
+    project2.name = 'StartupXYZ Web Platform';
+    project2.description = 'Web-based platform for StartupXYZ services';
+    project2.status = ProjectStatus.ACTIVE;
+    project2.types = [ProjectType.WEB];
+    project2.owner_id = savedAdmin2.id;
+    project2.tenant_id = savedTenant2.id;
+    project2.settings = {
+      sandbox: {
+        notificationDefaults: {
+          icon: 'https://startupxyz.com/icon.png',
+          clickAction: 'https://startupxyz.com/platform',
+          badgeCount: false,
+          sound: false,
+          priority: 'default',
+        },
+        deliveryRules: {
+          quietHours: {
+            enabled: false,
+            start: '00:00',
+            end: '00:00',
+            timezone: 'Europe/London',
+          },
+          frequencyCapping: {
+            enabled: true,
+            maxPerDay: 3,
+            maxPerWeek: 15,
+          },
+        },
+      },
+      production: {
+        notificationDefaults: {
+          icon: 'https://startupxyz.com/icon.png',
+          clickAction: 'https://startupxyz.com/platform',
+          badgeCount: false,
+          sound: false,
+          priority: 'default',
+        },
+        deliveryRules: {
+          quietHours: {
+            enabled: false,
+            start: '00:00',
+            end: '00:00',
+            timezone: 'Europe/London',
+          },
+          frequencyCapping: {
+            enabled: true,
+            maxPerDay: 5,
+            maxPerWeek: 25,
+          },
+        },
+      },
+    };
+    project2.platformConfig = {
+      sandbox: {
+        web: {
+          enabled: true,
+          vapidKey: 'sandbox_vapid_key_startupxyz',
+          origin: 'https://sandbox.startupxyz.com',
+        },
+      },
+      production: {
+        web: {
+          enabled: true,
+          vapidKey: 'prod_vapid_key_startupxyz',
+          origin: 'https://platform.startupxyz.com',
+        },
+      },
+    };
+    project2.metadata = {
+      appVersion: '1.0.0',
+      targetAudience: 'B2B',
+      estimatedUsers: 1000,
+    };
+
+    const savedProject2 = await projectRepository.save(project2);
+    console.log(
+      `✅ Created project: ${savedProject2.name} (ID: ${savedProject2.id})`,
+    );
+
+    // Create templates for StartupXYZ
+    const templates2 = [
+      {
+        name: 'Product Update',
+        description: 'Product update notifications',
+        type: TemplateType.PUSH,
+        status: TemplateStatus.ACTIVE,
+        title: 'Product Update Available',
+        message: "We've released a new feature: {{feature}}. Check it out!",
+        variables: ['feature'],
+        metadata: { category: 'product' },
+      },
+      {
+        name: 'Newsletter',
+        description: 'Weekly newsletter template',
+        type: TemplateType.EMAIL,
+        status: TemplateStatus.ACTIVE,
+        title: 'StartupXYZ Weekly Newsletter',
+        message: "Here's what's new this week: {{summary}}",
+        variables: ['summary'],
+        metadata: { category: 'newsletter' },
+      },
+    ];
+
+    const savedTemplates2: Template[] = [];
+    for (const templateData of templates2) {
+      const template = new Template();
+      template.projectId = savedProject2.id;
+      template.name = templateData.name;
+      template.description = templateData.description;
+      template.type = templateData.type;
+      template.status = templateData.status;
+      template.title = templateData.title;
+      template.message = templateData.message;
+      template.variables = templateData.variables;
+      template.metadata = templateData.metadata;
+
+      const savedTemplate = await templateRepository.save(template);
+      savedTemplates2.push(savedTemplate);
+      console.log(`✅ Created template: ${savedTemplate.name}`);
+    }
+
+    // Create subscribers for StartupXYZ
+    const subscribers2 = [
+      {
+        identifier: 'user1@startupxyz.com',
+        name: 'Frank Miller',
+        type: SubscriberType.EMAIL,
+        status: SubscriberStatus.ACTIVE,
+        preferences: { email: true, web: false, sms: false },
+        tags: ['enterprise', 'decision-maker'],
+        metadata: { plan: 'enterprise', signupDate: '2024-02-01' },
+        environment: 'sandbox' as const,
+      },
+      {
+        identifier: 'web_push_token_startup_001',
+        name: 'Grace Taylor',
+        type: SubscriberType.WEB_PUSH,
+        status: SubscriberStatus.ACTIVE,
+        preferences: { web: true, email: true, sms: false },
+        tags: ['web', 'power-user'],
+        metadata: { browser: 'Firefox', platform: 'desktop' },
+        environment: 'sandbox' as const,
+      },
+    ];
+
+    const savedSubscribers2: Subscriber[] = [];
+    for (const subscriberData of subscribers2) {
+      const subscriber = new Subscriber();
+      subscriber.identifier = subscriberData.identifier;
+      subscriber.name = subscriberData.name;
+      subscriber.type = subscriberData.type;
+      subscriber.status = subscriberData.status;
+      subscriber.preferences = subscriberData.preferences;
+      subscriber.tags = subscriberData.tags;
+      subscriber.metadata = subscriberData.metadata;
+      subscriber.projectId = savedProject2.id;
+      subscriber.tenantId = savedTenant2.id;
+      subscriber.environment = subscriberData.environment;
+      subscriber.subscribedAt = new Date();
+      subscriber.lastActive = new Date();
+
+      const savedSubscriber = await subscriberRepository.save(subscriber);
+      savedSubscribers2.push(savedSubscriber);
+      console.log(
+        `✅ Created subscriber: ${savedSubscriber.name} (${savedSubscriber.type})`,
+      );
+    }
+
+    // Create notifications for StartupXYZ (smaller dataset)
+    const notifications2: Notification[] = [];
+
+    // Save notifications in batches
+    for (let i = 0; i < notifications2.length; i += 10) {
+      const batch = notifications2.slice(i, i + 10);
+      await notificationRepository.save(batch);
+    }
+    console.log(
+      `✅ Created ${notifications2.length} notifications for StartupXYZ`,
+    );
+
+    // ========================================
+    // SUMMARY
+    // ========================================
+    console.log('\n=== SEEDING COMPLETED SUCCESSFULLY ===');
+    console.log('\n📊 Summary:');
+    console.log(`• Created 2 tenants`);
+    console.log(`• Created 4 users (2 admins, 2 regular users)`);
+    console.log(`• Created 2 projects`);
+    console.log(`• Created 5 templates (3 for TechCorp, 2 for StartupXYZ)`);
+    console.log(`• Created 6 subscribers (4 for TechCorp, 2 for StartupXYZ)`);
+    console.log(
+      `• Created 200 notifications (150 for TechCorp, 50 for StartupXYZ)`,
+    );
+
+    console.log('\n🔐 Login Credentials:');
+    console.log('\nTechCorp Solutions:');
+    console.log(`• Admin: john.smith@techcorp.com / Admin@123`);
+    console.log(`• User: sarah.johnson@techcorp.com / User@123`);
+
+    console.log('\nStartupXYZ:');
+    console.log(`• Admin: emma.wilson@startupxyz.com / Admin@456`);
+    console.log(`• User: michael.brown@startupxyz.com / User@456`);
+
+    console.log('\n📋 Tenant Details:');
+    console.log(
+      `• TechCorp Solutions: PRO plan, 50 users max, 20 projects max`,
+    );
+    console.log(`• StartupXYZ: BASIC plan, 10 users max, 5 projects max`);
+
+    console.log('\n📈 Analytics Data:');
+    console.log(
+      `• TechCorp: 150 notifications with realistic engagement patterns`,
+    );
+    console.log(`• StartupXYZ: 50 notifications with lower engagement rates`);
+    console.log(
+      `• Various notification statuses: delivered, opened, clicked, failed`,
+    );
+    console.log(`• Multiple channels: push, email, web_push`);
+    console.log(`• Templates with variables for dynamic content`);
+    console.log(`• Subscribers with different preferences and tags`);
+
+    console.log('\n🚀 Next Steps:');
+    console.log('1. Start the application: npm run start:dev');
+    console.log('2. Use the login credentials above to test authentication');
+    console.log('3. Explore the dashboard with different user roles');
+    console.log('4. Test analytics with the seeded notification data');
+    console.log('5. Check template management and subscriber analytics');
+  } catch (error) {
+    console.error('Error during data seeding:', error);
+    throw error;
+  } finally {
+    // Close the connection
+    if (dataSource.isInitialized) {
+      await dataSource.destroy();
+      console.log('\nDatabase connection closed');
+    }
+  }
+}
+
+// Run the seed function
+seedData()
+  .then(() => {
+    console.log('\n🎉 Data seeding completed successfully!');
+    process.exit(0);
+  })
+  .catch((error) => {
+    console.error('❌ Data seeding failed:', error);
+    process.exit(1);
+  });

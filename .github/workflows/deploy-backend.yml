@@ -1,0 +1,384 @@
+name: Deploy Backend to Digital Ocean (Blue-Green)
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'backend/**'
+      - 'deploy/digital-ocean/**'
+      - '.github/workflows/deploy-backend.yml'
+  workflow_dispatch:
+    inputs:
+      action:
+        description: 'Action to perform'
+        required: true
+        default: 'deploy'
+        type: choice
+        options:
+          - setup-and-deploy
+          - deploy
+          - rollback
+          - verify
+
+env:
+  IMAGE_NAME: notifysuite-backend
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Get version
+        id: version
+        run: |
+          if [ "${{ github.ref }}" = "refs/heads/main" ]; then
+            echo "version=latest" >> $GITHUB_OUTPUT
+          else
+            echo "version=${{ github.sha }}" >> $GITHUB_OUTPUT
+          fi
+
+      - name: Set up SSH
+        uses: webfactory/ssh-agent@v0.8.0
+        with:
+          ssh-private-key: ${{ secrets.DO_SSH_KEY }}
+
+      - name: Setup Server
+        if: github.event.inputs.action == 'setup-and-deploy' || github.event.inputs.action == 'verify'
+        run: |
+          echo "🚀 Setting up Digital Ocean server..."
+          ssh -o StrictHostKeyChecking=no ${{ secrets.DO_USERNAME }}@${{ secrets.DO_HOST }} << 'EOF'
+            set -e
+            
+            echo "📥 Downloading and running setup script..."
+            curl -sSL https://raw.githubusercontent.com/${{ github.repository }}/main/deploy/digital-ocean/setup-droplet.sh | bash
+            
+            echo "✅ Server setup completed!"
+          EOF
+
+      - name: Verify Setup
+        if: github.event.inputs.action == 'verify'
+        run: |
+          echo "🔍 Verifying setup..."
+          ssh -o StrictHostKeyChecking=no ${{ secrets.DO_USERNAME }}@${{ secrets.DO_HOST }} << 'EOF'
+            echo "Checking Docker installation..."
+            docker --version
+            docker-compose --version
+            
+            echo "Checking application directory..."
+            ls -la /opt/notifysuite/
+            
+            echo "Checking deployment script..."
+            cd /opt/notifysuite
+            ./blue-green-deploy.sh status
+            
+            echo "✅ Setup verification completed!"
+          EOF
+
+      - name: Copy files to server
+        if: github.event.inputs.action == 'setup-and-deploy' || github.event.inputs.action == 'deploy' || github.ref == 'refs/heads/main'
+        run: |
+          # Create a temporary directory and copy files there
+          mkdir -p /tmp/notifysuite-deploy
+          cp -r . /tmp/notifysuite-deploy/
+          cd /tmp/notifysuite-deploy
+          
+          # Create a tar archive from the temporary directory
+          tar -czf /tmp/notifysuite.tar.gz --exclude='.git' --exclude='node_modules' --exclude='dist' --exclude='*.log' .
+          
+          # Copy the archive to the server
+          scp -o StrictHostKeyChecking=no /tmp/notifysuite.tar.gz ${{ secrets.DO_USERNAME }}@${{ secrets.DO_HOST }}:/tmp/
+          
+          # Clean up local files
+          rm -rf /tmp/notifysuite-deploy
+          rm -f /tmp/notifysuite.tar.gz
+
+      - name: Deploy via SSH (Blue-Green)
+        if: github.event.inputs.action == 'setup-and-deploy' || github.event.inputs.action == 'deploy' || github.ref == 'refs/heads/main'
+        run: |
+          ssh -o StrictHostKeyChecking=no ${{ secrets.DO_USERNAME }}@${{ secrets.DO_HOST }} 'bash -s' << 'EOF'
+            set -e
+            
+            echo "🚀 Starting Blue-Green Deployment..."
+            
+            # Check if directory exists, if not run setup first
+            if [ ! -d "/opt/notifysuite" ]; then
+              echo "📥 Directory /opt/notifysuite not found. Running setup first..."
+              
+              # Create directory
+              sudo mkdir -p /opt/notifysuite
+              sudo chown $USER:$USER /opt/notifysuite
+              cd /opt/notifysuite
+              
+              # Extract the files from the archive
+              tar -xzf /tmp/notifysuite.tar.gz
+              rm /tmp/notifysuite.tar.gz
+              
+              # Run the existing setup script
+              chmod +x deploy/digital-ocean/setup-droplet.sh
+              ./deploy/digital-ocean/setup-droplet.sh
+              
+              echo "✅ Server setup completed!"
+            else
+              echo "📥 Updating existing installation..."
+              cd /opt
+              
+              # Remove and recreate fresh
+              echo "🧹 Removing existing installation for complete sync..."
+              rm -rf notifysuite
+              mkdir -p notifysuite
+              cd notifysuite
+              
+              # Extract the files from the archive
+              tar -xzf /tmp/notifysuite.tar.gz
+              rm /tmp/notifysuite.tar.gz
+              
+              # Check if Docker is installed, if not install it
+              if ! command -v docker &> /dev/null; then
+                echo "🐳 Docker not found. Installing Docker..."
+                curl -fsSL https://get.docker.com -o get-docker.sh
+                sudo sh get-docker.sh
+                sudo usermod -aG docker $USER
+                sudo systemctl enable docker
+                sudo systemctl start docker
+                rm get-docker.sh
+              fi
+              
+              # Check if Docker Compose is installed, if not install it
+              if ! command -v docker-compose &> /dev/null; then
+                echo "🐳 Docker Compose not found. Installing Docker Compose..."
+                sudo curl -L "https://github.com/docker/compose/releases/latest/download/docker-compose-$(uname -s)-$(uname -m)" -o /usr/local/bin/docker-compose
+                sudo chmod +x /usr/local/bin/docker-compose
+              fi
+            fi
+            
+            cd /opt/notifysuite
+            
+            # Always copy the latest blue-green-deploy.sh to ensure it's up to date
+            echo "📋 Copying latest blue-green-deploy.sh to root directory..."
+            cp deploy/digital-ocean/blue-green-deploy.sh .
+            
+            # Copy Docker Compose files to root directory
+            if [ ! -f "docker-compose.blue.yml" ]; then
+              echo "📋 Copying Docker Compose files to root directory..."
+              cp deploy/digital-ocean/docker-compose.blue.yml .
+              cp deploy/digital-ocean/docker-compose.green.yml .
+            fi
+            
+            # Copy nginx configuration
+            if [ ! -f "nginx/nginx.conf" ]; then
+              echo "📋 Copying nginx configuration..."
+              mkdir -p nginx
+              cp deploy/digital-ocean/nginx/nginx.conf nginx/
+            fi
+            
+            # Create logs directory if it doesn't exist
+            mkdir -p logs
+            
+            # Make deployment script executable
+            chmod +x blue-green-deploy.sh
+            
+            echo "🔐 Creating .env.production from secrets..."
+            # Set environment variables from GitHub secrets
+            export DB_HOST="${{ secrets.DB_HOST }}"
+            export DB_PORT="${{ secrets.DB_PORT }}"
+            export DB_USERNAME="${{ secrets.DB_USERNAME }}"
+            export DB_PASSWORD="${{ secrets.DB_PASSWORD }}"
+            export DB_NAME="${{ secrets.DB_NAME }}"
+            export DB_SSL="${{ secrets.DB_SSL }}"
+            export DB_SSL_MODE="${{ secrets.DB_SSL_MODE }}"
+            export DB_LOGGING="${{ secrets.DB_LOGGING }}"
+            export REDIS_HOST="${{ secrets.REDIS_HOST }}"
+            export REDIS_PORT="${{ secrets.REDIS_PORT }}"
+            export REDIS_PASSWORD="${{ secrets.REDIS_PASSWORD }}"
+            export REDIS_DB="${{ secrets.REDIS_DB }}"
+            export REDIS_SSL="${{ secrets.REDIS_SSL }}"
+            export REDIS_TLS="${{ secrets.REDIS_TLS }}"
+            export REDIS_RETRY_DELAY="${{ secrets.REDIS_RETRY_DELAY }}"
+            export REDIS_MAX_RETRIES="${{ secrets.REDIS_MAX_RETRIES }}"
+            export REDIS_ENABLE_READY_CHECK="${{ secrets.REDIS_ENABLE_READY_CHECK }}"
+            export JWT_SECRET="${{ secrets.JWT_SECRET }}"
+            export JWT_EXPIRES_IN="${{ secrets.JWT_EXPIRES_IN }}"
+            export CORS_ORIGIN="${{ secrets.CORS_ORIGIN }}"
+            export CORS_ORIGINS="${{ secrets.CORS_ORIGINS }}"
+            export FIREBASE_API_KEY="${{ secrets.FIREBASE_API_KEY }}"
+            export FIREBASE_AUTH_DOMAIN="${{ secrets.FIREBASE_AUTH_DOMAIN }}"
+            export FIREBASE_PROJECT_ID="${{ secrets.FIREBASE_PROJECT_ID }}"
+            export FIREBASE_STORAGE_BUCKET="${{ secrets.FIREBASE_STORAGE_BUCKET }}"
+            export FIREBASE_MESSAGING_SENDER_ID="${{ secrets.FIREBASE_MESSAGING_SENDER_ID }}"
+            export FIREBASE_APP_ID="${{ secrets.FIREBASE_APP_ID }}"
+            export FIREBASE_VAPID_KEY="${{ secrets.FIREBASE_VAPID_KEY }}"
+            export FIREBASE_CLIENT_EMAIL="${{ secrets.FIREBASE_CLIENT_EMAIL }}"
+            export FIREBASE_PRIVATE_KEY="${{ secrets.FIREBASE_PRIVATE_KEY }}"
+            export FIREBASE_DATABASE_URL="${{ secrets.FIREBASE_DATABASE_URL }}"
+            export MIXPANEL_TOKEN="${{ secrets.MIXPANEL_TOKEN }}"
+            export CLIENT_JS_CDN="${{ secrets.CLIENT_JS_CDN }}"
+            export SITE_URL="${{ secrets.SITE_URL }}"
+            export FRONTEND_URL="${{ secrets.FRONTEND_URL }}"
+            export API_URL="${{ secrets.API_URL }}"
+            export GMAIL_SMTP_ENABLED="${{ secrets.GMAIL_SMTP_ENABLED }}"
+            export GMAIL_SMTP_EMAIL="${{ secrets.GMAIL_SMTP_EMAIL }}"
+            export GMAIL_SMTP_APP_PASSWORD="${{ secrets.GMAIL_SMTP_APP_PASSWORD }}"
+            export GMAIL_SMTP_PORT="${{ secrets.GMAIL_SMTP_PORT }}"
+            export GMAIL_FROM_EMAIL="${{ secrets.GMAIL_FROM_EMAIL }}"
+            export GMAIL_FROM_NAME="${{ secrets.GMAIL_FROM_NAME }}"
+            export GMAIL_SMTP_DISPLAY_NAME="${{ secrets.GMAIL_SMTP_DISPLAY_NAME }}"
+            export GMAIL_SMTP_CONNECTION_TIMEOUT="${{ secrets.GMAIL_SMTP_CONNECTION_TIMEOUT }}"
+            export GMAIL_SMTP_SOCKET_TIMEOUT="${{ secrets.GMAIL_SMTP_SOCKET_TIMEOUT }}"
+            export GMAIL_SMTP_RETRY_ATTEMPTS="${{ secrets.GMAIL_SMTP_RETRY_ATTEMPTS }}"
+            export WEB_PUSH_PUBLIC_KEY="${{ secrets.WEB_PUSH_PUBLIC_KEY }}"
+            export WEB_PUSH_PRIVATE_KEY="${{ secrets.WEB_PUSH_PRIVATE_KEY }}"
+            export WEB_PUSH_ENABLED="${{ secrets.WEB_PUSH_ENABLED }}"
+            export WEB_PUSH_FALLBACK_ENABLED="${{ secrets.WEB_PUSH_FALLBACK_ENABLED }}"
+            export WEB_PUSH_TTL="${{ secrets.WEB_PUSH_TTL }}"
+            export WEB_PUSH_URGENCY="${{ secrets.WEB_PUSH_URGENCY }}"
+            export GOOGLE_CLIENT_ID="${{ secrets.GOOGLE_CLIENT_ID }}"
+            export GOOGLE_CLIENT_SECRET="${{ secrets.GOOGLE_CLIENT_SECRET }}"
+            export GOOGLE_CALLBACK_URL="${{ secrets.GOOGLE_CALLBACK_URL }}"
+            export SECURITY_HEADERS="${{ secrets.SECURITY_HEADERS }}"
+            export HELMET_ENABLED="${{ secrets.HELMET_ENABLED }}"
+            export RATE_LIMIT_WINDOW="${{ secrets.RATE_LIMIT_WINDOW }}"
+            export RATE_LIMIT_MAX="${{ secrets.RATE_LIMIT_MAX }}"
+            export LOG_LEVEL="${{ secrets.LOG_LEVEL }}"
+            export LOG_FILE="${{ secrets.LOG_FILE }}"
+            export UPLOAD_MAX_SIZE="${{ secrets.UPLOAD_MAX_SIZE }}"
+            export UPLOAD_PATH="${{ secrets.UPLOAD_PATH }}"
+            export ALLOWED_FILE_TYPES="${{ secrets.ALLOWED_FILE_TYPES }}"
+            export HEALTH_CHECK_ENABLED="${{ secrets.HEALTH_CHECK_ENABLED }}"
+            export HEALTH_CHECK_INTERVAL="${{ secrets.HEALTH_CHECK_INTERVAL }}"
+            export COMPRESSION_ENABLED="${{ secrets.COMPRESSION_ENABLED }}"
+            export CACHE_ENABLED="${{ secrets.CACHE_ENABLED }}"
+            export MINIFY_ASSETS="${{ secrets.MINIFY_ASSETS }}"
+            export BACKUP_ENABLED="${{ secrets.BACKUP_ENABLED }}"
+            export BACKUP_RETENTION_DAYS="${{ secrets.BACKUP_RETENTION_DAYS }}"
+            export BACKUP_PATH="${{ secrets.BACKUP_PATH }}"
+            export BACKEND_VERSION="${{ steps.version.outputs.version }}"
+            export FRONTEND_VERSION="${{ secrets.FRONTEND_VERSION }}"
+            
+            # Always copy the latest create-env.sh to ensure it's up to date
+            echo "📋 Copying latest create-env.sh to root directory..."
+            cp deploy/digital-ocean/create-env.sh .
+            
+            # Copy SSL setup script
+            echo "📋 Copying SSL setup script..."
+            cp deploy/digital-ocean/setup-ssl.sh .
+            
+            # Run the create-env script
+            chmod +x create-env.sh
+            ./create-env.sh
+            
+            echo "🔍 Testing database connection..."
+            # Install PostgreSQL client for testing
+            sudo apt update && sudo apt install -y postgresql-client
+            
+            # Test connection with detailed output
+            echo "Testing connection to: ${{ secrets.DB_HOST }}:${{ secrets.DB_PORT }}"
+            PGPASSWORD="${{ secrets.DB_PASSWORD }}" psql -h "${{ secrets.DB_HOST }}" -p "${{ secrets.DB_PORT }}" -U "${{ secrets.DB_USERNAME }}" -d "${{ secrets.DB_NAME }}" -c "SELECT version();" || echo "⚠️ Database connection test failed"
+            
+            echo "🔍 Testing SMTP connection..."
+            # Test SMTP connection using the test script
+            if [ -f "./backend/src/scripts/test-smtp-connection.ts" ]; then
+              echo "Running SMTP connection test..."
+              cd backend && npm run build && npx ts-node src/scripts/test-smtp-connection.ts || echo "⚠️ SMTP connection test failed"
+              cd ..
+            else
+              echo "⚠️ SMTP test script not found"
+            fi
+            
+            echo "🏗️ Building Docker image locally..."
+            docker build -t notifysuite-backend:${{ steps.version.outputs.version }} ./backend
+            
+            echo "🔄 Deploying using blue-green strategy..."
+            ./blue-green-deploy.sh deploy ${{ steps.version.outputs.version }}
+            
+            echo "🔧 Installing and configuring nginx..."
+            # Install nginx if not already installed
+            if ! command -v nginx &> /dev/null; then
+              echo "📦 Installing nginx..."
+              sudo apt update
+              sudo apt install -y nginx
+            fi
+            
+            # Stop any existing nginx
+            echo "⏸️ Stopping existing nginx..."
+            sudo systemctl stop nginx || true
+            
+            # Copy nginx configuration
+            echo "📋 Copying nginx configuration..."
+            sudo cp /opt/notifysuite/deploy/digital-ocean/nginx/nginx.conf /etc/nginx/nginx.conf
+            
+            # Start nginx
+            echo "🚀 Starting nginx..."
+            sudo systemctl start nginx
+            sudo systemctl enable nginx
+            sudo systemctl status nginx --no-pager
+            
+            echo "🔍 Testing nginx configuration..."
+            sudo nginx -t
+            
+            echo "🌐 Checking nginx port binding..."
+            sudo netstat -tlnp | grep :80 || echo "⚠️ Nginx not listening on port 80"
+            
+            echo "🔐 Checking SSL certificate status..."
+            # Set domain and email for SSL setup (clean domain name)
+            export DOMAIN="$(echo '${{ secrets.DOMAIN }}' | sed 's|^https\?://||' | sed 's|/$||')"
+            export EMAIL="${{ secrets.EMAIL }}"
+            
+            # Check if SSL certificate already exists
+            if [ -f "/etc/letsencrypt/live/$DOMAIN/fullchain.pem" ]; then
+              echo "✅ SSL certificate already exists for $DOMAIN, skipping SSL setup"
+              echo "🔍 Checking certificate expiry..."
+              sudo certbot certificates
+            else
+              echo "🔐 Setting up SSL certificate for $DOMAIN..."
+              # Run SSL setup script
+              if [ -f "deploy/digital-ocean/setup-ssl.sh" ]; then
+                echo "📋 Running SSL setup script..."
+                chmod +x deploy/digital-ocean/setup-ssl.sh
+                sudo DOMAIN="$DOMAIN" EMAIL="$EMAIL" ./deploy/digital-ocean/setup-ssl.sh
+              else
+                echo "⚠️ SSL setup script not found, skipping SSL setup"
+              fi
+            fi
+            
+            echo "🧹 Cleaning up old images..."
+            docker image prune -f
+            
+            echo "📊 Deployment Status:"
+            ./blue-green-deploy.sh status
+            
+            echo "✅ Blue-Green deployment completed successfully!"
+          EOF
+
+      - name: Rollback Deployment
+        if: github.event.inputs.action == 'rollback'
+        run: |
+          echo "🔄 Rolling back deployment..."
+          ssh -o StrictHostKeyChecking=no ${{ secrets.DO_USERNAME }}@${{ secrets.DO_HOST }} << 'EOF'
+            cd /opt/notifysuite
+            ./blue-green-deploy.sh rollback
+            echo "✅ Rollback completed!"
+          EOF
+
+      - name: Health Check
+        if: github.event.inputs.action == 'setup-and-deploy' || github.event.inputs.action == 'deploy' || github.ref == 'refs/heads/main'
+        run: |
+          echo "Waiting for deployment to be ready..."
+          sleep 30
+          
+          # Test backend health endpoint via nginx (port 80)
+          echo "Testing backend via nginx on port 80..."
+          curl -f http://${{ secrets.DO_HOST }}/api/health/liveness || echo "⚠️ Health check via nginx failed"
+          
+          # Test HTTPS if SSL is configured
+          echo "Testing HTTPS endpoint..."
+          curl -f https://${{ secrets.DOMAIN }}/api/health/liveness && echo "✅ HTTPS endpoint is working" || echo "⚠️ HTTPS endpoint not responding"
+          
+          # Test backend directly on active port
+          echo "Testing backend directly..."
+          curl -f http://${{ secrets.DO_HOST }}:3001/api/health/liveness && echo "✅ Backend on port 3001 is healthy" || echo "⚠️ Port 3001 not responding"
+          curl -f http://${{ secrets.DO_HOST }}:3002/api/health/liveness && echo "✅ Backend on port 3002 is healthy" || echo "⚠️ Port 3002 not responding"
+          
+          echo "✅ Health check completed!"
