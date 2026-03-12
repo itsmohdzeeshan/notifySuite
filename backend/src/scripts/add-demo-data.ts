@@ -276,14 +276,7 @@ async function addDemoData() {
             'service_worker_verification',
           ],
         },
-        firebaseConfig: {
-          // apiKey: 'AIzaSyA2Utt-wcUs2KjzJdJ1Fi_AO8O_Ttb7zr0',
-          // authDomain: 'notifysuite-30d20.firebaseapp.com',
-          // projectId: 'notifysuite-30d20',
-          // storageBucket: 'notifysuite-30d20.firebasestorage.app',
-          // messagingSenderId: '18376700377',
-          // appId: '1:18376700377:web:c732dfcf554cca933b29c8'
-        },
+        
         webPushConfig: {
           vapidPublicKey: '',
           vapidPrivateKey: '',
